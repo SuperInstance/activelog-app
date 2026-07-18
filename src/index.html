@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ActiveLog</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #0f1726;
+    --border: #1e293b;
+    --accent: #06b6d4;
+    --accent-dim: #0e7490;
+    --text: #e2e8f0;
+    --text-dim: #64748b;
+    --recording: #ef4444;
+    --ok: #10b981;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  /* Header */
+  .header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(7,11,20,0.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .logo { font-size: 1.1rem; font-weight: 700; color: var(--accent); }
+  .logo span { color: var(--text-dim); font-weight: 400; }
+  .sync-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--ok); display: inline-block; margin-right: 6px;
+  }
+  .sync-dot.offline { background: var(--text-dim); }
+
+  /* Views */
+  .view { display: none; padding: 16px; padding-bottom: 80px; }
+  .view.active { display: block; }
+
+  /* Record */
+  .record-container {
+    min-height: calc(100vh - 120px);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px;
+  }
+  .record-button {
+    width: 120px; height: 120px; border-radius: 50%;
+    border: 4px solid var(--border); background: var(--panel);
+    color: var(--accent); font-size: 0.8rem; font-weight: 600;
+    cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 4px;
+    transition: all 0.3s; user-select: none;
+  }
+  .record-button:active { transform: scale(0.95); }
+  .record-button.recording {
+    border-color: var(--recording); color: var(--recording);
+    box-shadow: 0 0 30px rgba(239,68,68,0.3);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 50% { box-shadow: 0 0 15px rgba(239,68,68,0.2); } }
+  .record-button .icon { font-size: 2.5rem; }
+
+  .session-timer {
+    font-size: 2rem; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .session-meta { color: var(--text-dim); font-size: 0.85rem; text-align: center; }
+
+  /* Tags */
+  .voice-tags {
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 400px;
+  }
+  .tag-btn {
+    background: var(--panel); border: 1px solid var(--border);
+    color: var(--text-dim); padding: 8px 14px; border-radius: 20px;
+    font-size: 0.75rem; cursor: pointer; user-select: none;
+    transition: all 0.15s;
+  }
+  .tag-btn:active { transform: scale(0.95); }
+  .tag-btn.tagged { background: var(--accent-dim); color: white; border-color: var(--accent); }
+
+  /* Transcript */
+  .transcript-live {
+    width: 100%; max-width: 700px; max-height: 300px;
+    overflow-y: auto; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 16px; font-size: 0.9rem; line-height: 1.6;
+  }
+  .transcript-interim { color: var(--text-dim); font-style: italic; }
+  .transcript-annotation {
+    margin: 8px 0; padding: 6px 10px; background: rgba(6,182,212,0.05);
+    border-left: 3px solid var(--accent); border-radius: 4px;
+    font-size: 0.75rem; color: var(--accent);
+  }
+  .transcript-tag {
+    display: inline-block; font-size: 0.65rem;
+    padding: 1px 6px; border-radius: 8px; margin-right: 4px;
+    background: var(--border); color: var(--text-dim);
+  }
+
+  /* Session cards */
+  .session-list { display: flex; flex-direction: column; gap: 8px; }
+  .session-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px; cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .session-card:active { border-color: var(--accent); }
+  .session-card-header {
+    display: flex; justify-content: space-between; align-items: start; margin-bottom: 8px;
+  }
+  .session-card-title { font-weight: 600; font-size: 0.9rem; }
+  .session-card-date { font-size: 0.75rem; color: var(--text-dim); }
+  .session-card-meta { display: flex; gap: 12px; font-size: 0.75rem; color: var(--text-dim); flex-wrap: wrap; }
+  .session-card-preview {
+    margin-top: 8px; font-size: 0.8rem; color: var(--text-dim);
+    overflow: hidden; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+
+  /* Search */
+  .search-bar {
+    width: 100%; background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); padding: 10px 16px; border-radius: 12px;
+    font-size: 0.9rem; margin-bottom: 16px;
+  }
+  .search-bar:focus { outline: none; border-color: var(--accent); }
+
+  /* Bottom nav */
+  .bottom-nav {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    background: rgba(7,11,20,0.95); backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: space-around; padding: 8px 0; z-index: 50;
+  }
+  .nav-btn {
+    background: none; border: none; color: var(--text-dim);
+    padding: 8px 16px; cursor: pointer; display: flex;
+    flex-direction: column; align-items: center; gap: 2px;
+    font-size: 0.65rem; user-select: none;
+  }
+  .nav-btn.active, .nav-btn:active { color: var(--accent); }
+  .nav-btn .icon { font-size: 1.3rem; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 70px; left: 50%;
+    transform: translateX(-50%); background: var(--panel);
+    border: 1px solid var(--accent); color: var(--text);
+    padding: 10px 20px; border-radius: 20px;
+    font-size: 0.8rem; z-index: 100; opacity: 0;
+    transition: opacity 0.3s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Empty */
+  .empty-state { text-align: center; padding: 60px 20px; color: var(--text-dim); }
+  .empty-state .icon { font-size: 3rem; margin-bottom: 12px; }
+
+  /* Custom panel slot */
+  #custom-panel-slot { width: 100%; max-width: 700px; }
+
+  @media (min-width: 768px) { .view { max-width: 800px; margin: 0 auto; } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">Active<span>Log</span></div>
+  <div style="font-size:0.75rem;color:var(--text-dim)">
+    <span class="sync-dot" id="sync-dot"></span><span id="sync-label">Online</span>
+  </div>
+</div>
+
+<div class="view active" id="view-record">
+  <div class="record-container">
+    <div class="session-meta" id="pre-session">
+      <div style="font-size:1.1rem;color:var(--text)">Press to start</div>
+      <div style="margin-top:4px">Time + location injected every 60 seconds</div>
+    </div>
+    <div class="session-meta" id="active-session" style="display:none">
+      <div class="session-timer" id="session-timer">00:00:00</div>
+      <div id="session-meta">Connecting GPS...</div>
+    </div>
+    <button class="record-button" id="record-btn" onclick="toggleRecording()">
+      <span class="icon">🎤</span>
+      <span id="record-label">START</span>
+    </button>
+    <div id="custom-panel-slot"></div>
+    <div class="voice-tags" id="voice-tags" style="display:none"></div>
+    <div class="transcript-live" id="transcript-live" style="display:none">
+      <span class="transcript-interim" id="transcript-interim">Listening...</span>
+    </div>
+  </div>
+</div>
+
+<div class="view" id="view-sessions">
+  <h2 style="font-size:1.1rem;margin-bottom:16px">📋 Sessions</h2>
+  <input class="search-bar" id="search-input" placeholder="Search transcripts..." oninput="searchSessions(this.value)">
+  <div class="session-list" id="session-list">
+    <div class="empty-state"><div class="icon">🎙️</div><div>No sessions yet.</div></div>
+  </div>
+</div>
+
+<div class="view" id="view-settings">
+  <h2 style="font-size:1.1rem;margin-bottom:16px">⚙️ Settings</h2>
+  <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px">
+    <h3 style="font-size:0.9rem;margin-bottom:12px">Annotation</h3>
+    <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:0.875rem">
+      <span>Interval (seconds)</span>
+      <input type="number" value="60" min="10" max="300" id="setting-interval"
+        onchange="AL.config.interval=parseInt(this.value)"
+        style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;width:80px;text-align:right">
+    </div>
+  </div>
+  <div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px">
+    <h3 style="font-size:0.9rem;margin-bottom:12px">Data</h3>
+    <div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border);font-size:0.875rem">
+      <span>Sessions stored</span>
+      <span id="storage-info" style="color:var(--text-dim);font-size:0.75rem">—</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;padding:10px 0;font-size:0.875rem">
+      <span>Export all as Markdown</span>
+      <button class="tag-btn" onclick="exportAll()">Export</button>
+    </div>
+  </div>
+  <div id="custom-settings-slot"></div>
+</div>
+
+<div class="bottom-nav">
+  <button class="nav-btn active" onclick="showView('record',this)"><span class="icon">🎙️</span>Record</button>
+  <button class="nav-btn" onclick="showView('sessions',this)"><span class="icon">📋</span>Sessions</button>
+  <button class="nav-btn" onclick="showView('settings',this)"><span class="icon">⚙️</span>Settings</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// ActiveLog — Core
+// Stripped-down, domain-agnostic, extensible.
+// ═══════════════════════════════════════════════════════════
+
+window.AL = {
+  // ── Config (overridable by downstream apps) ────────────
+  config: {
+    interval: 60,           // seconds between annotations
+    lang: 'en-US',
+    syncUrl: null,          // set to Cloudflare Worker URL for D1 sync
+    voiceCommands: [],      // extend: [{pattern, action}]
+    customTags: [],         // extend: [{label, icon, tag}]
+    getPosition: null,      // override: async () => ({lat, lon, speed?, heading?})
+    formatAnnotation: null, // override: (pos, timestamp) => string
+    enrichSession: null,    // override: (session) => session
+    customPanel: null,      // override: () => HTMLElement
+    customSettings: null,   // override: () => HTMLElement
+  },
+
+  // ── State ──────────────────────────────────────────────
+  state: {
+    recording: false,
+    session: null,
+    recognition: null,
+    watchId: null,
+    annotationInterval: null,
+    timerInterval: null,
+    lastPosition: null,
+    currentTags: [],
+  },
+
+  // ── Storage ────────────────────────────────────────────
+  sessions() {
+    try { return JSON.parse(localStorage.getItem('activelog_sessions') || '[]'); }
+    catch(e) { return []; }
+  },
+  saveSessions(s) {
+    try { localStorage.setItem('activelog_sessions', JSON.stringify(s)); }
+    catch(e) { AL.toast('Storage full'); }
+  },
+
+  // ── Recording ──────────────────────────────────────────
+  async toggleRecording() {
+    AL.state.recording ? AL.stop() : AL.start();
+  },
+
+  start() {
+    const now = new Date();
+    AL.state.session = {
+      id: `session-${now.getTime()}`,
+      startedAt: now.toISOString(),
+      endedAt: null,
+      annotations: [],
+      transcript: '',
+      tags: [],
+      wordCount: 0,
+    };
+
+    // Speech recognition
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { AL.toast('Speech recognition not supported'); return; }
+
+    AL.state.recognition = new SR();
+    AL.state.recognition.continuous = true;
+    AL.state.recognition.interimResults = true;
+    AL.state.recognition.lang = AL.config.lang;
+
+    AL.state.recognition.onresult = (e) => {
+      let interim = '', final = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        e.results[i].isFinal ? final += t : interim += t;
+      }
+      if (final) {
+        AL.handleVoiceCommands(final.toLowerCase());
+        AL.state.session.transcript += final + ' ';
+        AL.state.session.wordCount += final.split(/\s+/).length;
+      }
+      const el = document.getElementById('transcript-interim');
+      el.innerHTML = (AL.state.session.transcript.split('\n').pop() || '') +
+        '<span style="color:var(--accent)">' + interim + '</span>';
+      el.parentElement.scrollTop = el.parentElement.scrollHeight;
+    };
+
+    AL.state.recognition.onerror = (e) => {
+      if (e.error === 'not-allowed') { AL.toast('Microphone denied'); AL.stop(); }
+    };
+
+    AL.state.recognition.onend = () => {
+      if (AL.state.recording) try { AL.state.recognition.start(); } catch(e) {}
+    };
+
+    AL.state.recognition.start();
+
+    // Position tracking
+    if (AL.config.getPosition) {
+      // Custom data source (e.g. vessel NMEA)
+      AL.pollCustomPosition();
+    } else if (navigator.geolocation) {
+      // Default: phone GPS
+      AL.state.watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          AL.state.lastPosition = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            speed: pos.coords.speed,
+            heading: pos.coords.heading,
+            accuracy: pos.coords.accuracy,
+          };
+          document.getElementById('session-meta').textContent = AL.formatMeta();
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+      );
+    }
+
+    // Annotation timer
+    AL.state.annotationInterval = setInterval(() => AL.injectAnnotation(), AL.config.interval * 1000);
+    AL.state.timerInterval = setInterval(() => AL.updateTimer(), 1000);
+
+    // UI
+    AL.state.recording = true;
+    const btn = document.getElementById('record-btn');
+    btn.classList.add('recording');
+    document.getElementById('record-label').textContent = 'STOP';
+    btn.querySelector('.icon').textContent = '⏹';
+    document.getElementById('pre-session').style.display = 'none';
+    document.getElementById('active-session').style.display = 'block';
+    document.getElementById('transcript-live').style.display = 'block';
+    document.getElementById('voice-tags').style.display = 'flex';
+
+    // Render custom tags
+    AL.renderTags();
+
+    // Inject first annotation
+    AL.injectAnnotation();
+    AL.toast('Recording');
+  },
+
+  stop() {
+    AL.state.recording = false;
+    if (AL.state.recognition) { AL.state.recognition.stop(); AL.state.recognition = null; }
+    if (AL.state.watchId) { navigator.geolocation.clearWatch(AL.state.watchId); AL.state.watchId = null; }
+    if (AL.state.annotationInterval) { clearInterval(AL.state.annotationInterval); AL.state.annotationInterval = null; }
+    if (AL.state.timerInterval) { clearInterval(AL.state.timerInterval); AL.state.timerInterval = null; }
+
+    AL.state.session.endedAt = new Date().toISOString();
+
+    // Enrich session (hook for downstream apps)
+    if (AL.config.enrichSession) AL.state.session = AL.config.enrichSession(AL.state.session);
+
+    AL.state.session.rawMarkdown = AL.generateMarkdown(AL.state.session);
+
+    // Save
+    const sessions = AL.sessions();
+    sessions.push(AL.state.session);
+    AL.saveSessions(sessions);
+
+    // Download
+    AL.download(AL.state.session);
+
+    // Sync (if configured)
+    if (AL.config.syncUrl && navigator.onLine) AL.sync(AL.state.session);
+
+    // UI reset
+    const btn = document.getElementById('record-btn');
+    btn.classList.remove('recording');
+    document.getElementById('record-label').textContent = 'START';
+    btn.querySelector('.icon').textContent = '🎤';
+    document.getElementById('pre-session').style.display = 'block';
+    document.getElementById('active-session').style.display = 'none';
+    document.getElementById('transcript-live').style.display = 'none';
+    document.getElementById('voice-tags').style.display = 'none';
+    AL.state.currentTags = [];
+
+    AL.toast(`Saved (${AL.state.session.wordCount} words, ${AL.state.session.annotations.length} annotations)`);
+    AL.state.session = null;
+  },
+
+  // ── Custom position polling ────────────────────────────
+  pollCustomPosition: null, // set by downstream
+
+  // ── Annotation ─────────────────────────────────────────
+  injectAnnotation() {
+    const now = new Date();
+    const ts = now.toISOString();
+    const tsDisplay = now.toUTCString().split(' ')[4];
+
+    const ann = {
+      timestamp: ts,
+      latitude: AL.state.lastPosition?.lat || null,
+      longitude: AL.state.lastPosition?.lon || null,
+      speed: AL.state.lastPosition?.speed || null,
+      heading: AL.state.lastPosition?.heading || null,
+      tags: [...AL.state.currentTags],
+    };
+
+    // Extend with custom position fields (depth, temp, etc.)
+    if (AL.state.lastPosition) {
+      Object.keys(AL.state.lastPosition).forEach(k => {
+        if (!['lat','lon','speed','heading','accuracy'].includes(k)) {
+          ann[k] = AL.state.lastPosition[k];
+        }
+      });
+    }
+
+    AL.state.session.annotations.push(ann);
+
+    // Format (custom or default)
+    let locStr;
+    if (AL.config.formatAnnotation) {
+      locStr = AL.config.formatAnnotation(AL.state.lastPosition, tsDisplay);
+    } else {
+      locStr = AL.defaultFormatAnnotation(AL.state.lastPosition, tsDisplay);
+    }
+
+    const line = `\n\n---\n**${locStr}**\n---\n\n`;
+    AL.state.session.transcript += line;
+
+    // Live display
+    const live = document.getElementById('transcript-live');
+    const div = document.createElement('div');
+    div.className = 'transcript-annotation';
+    div.textContent = locStr;
+    live.appendChild(div);
+    live.scrollTop = live.scrollHeight;
+
+    AL.state.currentTags = [];
+    document.querySelectorAll('.voice-tags .tag-btn').forEach(b => b.classList.remove('tagged'));
+    document.getElementById('session-meta').textContent = AL.formatMeta();
+  },
+
+  defaultFormatAnnotation(pos, tsDisplay) {
+    if (!pos) return `📍 No GPS | 🕐 ${tsDisplay} UTC`;
+    let s = `📍 ${pos.lat?.toFixed(4)}°, ${pos.lon?.toFixed(4)}° | 🕐 ${tsDisplay} UTC`;
+    if (pos.speed) s += ` | ${pos.speed.toFixed(1)}kn`;
+    return s;
+  },
+
+  formatMeta() {
+    const a = AL.state.session?.annotations?.length || 0;
+    let gps = 'No GPS';
+    if (AL.state.lastPosition) {
+      gps = `${AL.state.lastPosition.lat?.toFixed(4)}°, ${AL.state.lastPosition.lon?.toFixed(4)}°`;
+    }
+    return `${a} annotations | ${gps} | ${AL.state.session?.wordCount || 0} words`;
+  },
+
+  // ── Voice commands ─────────────────────────────────────
+  handleVoiceCommands(text) {
+    const commands = [
+      { pattern: /flag this|important/, tag: 'important' },
+      { pattern: /end session|stop recording/, action: () => AL.stop() },
+      ...AL.config.voiceCommands, // downstream extensions
+    ];
+    commands.forEach(cmd => {
+      const m = text.match(cmd.pattern);
+      if (m) {
+        if (cmd.tag) {
+          AL.state.currentTags.push(cmd.tag);
+          AL.state.session.tags.push(cmd.tag);
+          AL.toast(`Tagged: ${cmd.tag}`);
+        }
+        if (cmd.action) cmd.action(m);
+      }
+    });
+  },
+
+  // ── Tags ───────────────────────────────────────────────
+  renderTags() {
+    const el = document.getElementById('voice-tags');
+    const tags = [
+      { label: '⚠️ Flag', tag: 'important' },
+      ...AL.config.customTags,
+    ];
+    el.innerHTML = tags.map(t =>
+      `<button class="tag-btn" onclick="AL.addTag('${t.tag}')">${t.label}</button>`
+    ).join('');
+  },
+
+  addTag(tag) {
+    AL.state.currentTags.push(tag);
+    AL.state.session.tags.push(tag);
+    event?.target?.classList.add('tagged');
+    AL.toast(`Tagged: ${tag}`);
+  },
+
+  // ── Timer ──────────────────────────────────────────────
+  updateTimer() {
+    if (!AL.state.session) return;
+    const e = Date.now() - new Date(AL.state.session.startedAt).getTime();
+    const h = Math.floor(e/3600000), m = Math.floor((e%3600000)/60000), s = Math.floor((e%60000)/1000);
+    document.getElementById('session-timer').textContent =
+      `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  },
+
+  // ── Markdown ───────────────────────────────────────────
+  generateMarkdown(s) {
+    const start = new Date(s.startedAt);
+    const end = s.endedAt ? new Date(s.endedAt) : new Date();
+    const dur = Math.round((end - start) / 1000);
+    let md = `# ActiveLog Session — ${start.toISOString().split('T')[0]}\n\n`;
+    md += `**Started:** ${s.startedAt}\n**Ended:** ${s.endedAt || 'N/A'}\n`;
+    md += `**Duration:** ${Math.floor(dur/3600)}h ${Math.floor((dur%3600)/60)}m\n`;
+    md += `**Annotations:** ${s.annotations.length}\n**Words:** ${s.wordCount}\n`;
+    if (s.tags.length > 0) md += `**Tags:** ${[...new Set(s.tags)].join(', ')}\n`;
+    md += `\n---\n\n${s.transcript}\n\n---\n\n*Session ended. ${s.annotations.length} annotations.*\n`;
+    return md;
+  },
+
+  download(s) {
+    const blob = new Blob([s.rawMarkdown || AL.generateMarkdown(s)], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `activelog-${s.startedAt.split('T')[0].replace(/-/g,'')}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  },
+
+  // ── Sync ───────────────────────────────────────────────
+  async sync(s) {
+    try {
+      await fetch(AL.config.syncUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(s),
+      });
+      s.syncedAt = new Date().toISOString();
+      const sessions = AL.sessions();
+      const i = sessions.findIndex(x => x.id === s.id);
+      if (i >= 0) { sessions[i] = s; AL.saveSessions(sessions); }
+    } catch(e) { /* will retry next time */ }
+  },
+
+  // ── Render sessions list ───────────────────────────────
+  renderSessions() {
+    const list = document.getElementById('session-list');
+    const sessions = AL.sessions().reverse();
+    if (!sessions.length) {
+      list.innerHTML = '<div class="empty-state"><div class="icon">🎙️</div><div>No sessions yet.</div></div>';
+      return;
+    }
+    list.innerHTML = sessions.map(s => {
+      const d = new Date(s.startedAt).toLocaleString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+      const tags = [...new Set(s.tags||[])];
+      return `<div class="session-card">
+        <div class="session-card-header">
+          <div class="session-card-title">Session ${s.startedAt.split('T')[0]}</div>
+          <div class="session-card-date">${d}</div>
+        </div>
+        <div class="session-card-meta">
+          <span>🕐 ${s.annotations?.length||0}</span>
+          <span>📝 ${s.wordCount||0}</span>
+          ${s.syncedAt ? '<span style="color:var(--ok)">☁️</span>' : ''}
+        </div>
+        ${tags.length ? `<div style="margin-top:6px">${tags.map(t=>`<span class="transcript-tag">${t}</span>`).join('')}</div>` : ''}
+        <div class="session-card-preview">${(s.transcript||'').substring(0,120).replace(/---/g,'').trim()}...</div>
+      </div>`;
+    }).join('');
+  },
+
+  searchSessions(q) {
+    if (!q || q.length < 2) { AL.renderSessions(); return; }
+    const lower = q.toLowerCase();
+    const matches = AL.sessions().filter(s => (s.transcript||'').toLowerCase().includes(lower));
+    const list = document.getElementById('session-list');
+    list.innerHTML = matches.length ? matches.reverse().map(s => {
+      const i = s.transcript.toLowerCase().indexOf(lower);
+      const snip = s.transcript.substring(Math.max(0,i-40), i+80);
+      return `<div class="session-card">
+        <div class="session-card-header">
+          <div class="session-card-title">${s.startedAt.split('T')[0]}</div>
+          <div class="session-card-date">${new Date(s.startedAt).toLocaleDateString()}</div>
+        </div>
+        <div class="session-card-preview">...${snip.replace(new RegExp(q,'gi'), m=>`<mark style="background:rgba(6,182,212,0.2);color:var(--accent)">${m}</mark>`)}...</div>
+      </div>`;
+    }).join('') : '<div class="empty-state">No matches</div>';
+  },
+
+  // ── Utils ──────────────────────────────────────────────
+  toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  },
+
+  showView(name, btn) {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-'+name).classList.add('active');
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    if (name === 'sessions') AL.renderSessions();
+    if (name === 'settings') AL.updateStorageInfo();
+  },
+
+  updateStorageInfo() {
+    const s = AL.sessions();
+    document.getElementById('storage-info').textContent = `${s.length} sessions`;
+  },
+
+  exportAll() {
+    AL.sessions().forEach(s => AL.download(s));
+    AL.toast(`Exported ${AL.sessions().length} sessions`);
+  },
+};
+
+// ── Init: mount custom panels if configured ──────────────
+if (AL.config.customPanel) {
+  const panel = AL.config.customPanel();
+  if (panel) document.getElementById('custom-panel-slot').appendChild(panel);
+}
+if (AL.config.customSettings) {
+  const settings = AL.config.customSettings();
+  if (settings) document.getElementById('custom-settings-slot').appendChild(settings);
+}
+
+AL.updateStorageInfo();
+
+// Online/offline indicator
+window.addEventListener('online', () => {
+  document.getElementById('sync-dot').classList.remove('offline');
+  document.getElementById('sync-label').textContent = 'Online';
+});
+window.addEventListener('offline', () => {
+  document.getElementById('sync-dot').classList.add('offline');
+  document.getElementById('sync-label').textContent = 'Offline';
+});
+if (!navigator.onLine) {
+  document.getElementById('sync-dot').classList.add('offline');
+  document.getElementById('sync-label').textContent = 'Offline';
+}
+</script>
+</body>
+</html>
